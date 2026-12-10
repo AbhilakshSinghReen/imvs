@@ -3,8 +3,8 @@ import pytest
 from tests.helpers import make_imvs
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def imvs():
-    # a fresh instance per test: the dummy sma keeps state between calls
+    # one instance per test module since loading the model takes a few seconds
     imvs = make_imvs()
     return imvs

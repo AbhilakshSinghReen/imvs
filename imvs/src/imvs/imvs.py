@@ -1,5 +1,3 @@
-import warnings
-
 from imvs.core.slice_mask_adaptor import SliceMaskAdaptor
 from imvs.core.volume_mask_tracker import VolumeMaskTracker
 from imvs.error_handling.errors import IMVSWindowNotSetError
@@ -8,10 +6,6 @@ from imvs.utils.windowing import apply_window
 
 class IMVS:
     def __init__(self, config):
-        warnings.warn(
-            "imvs 0.0.1 is a placeholder: it returns fixed masks, not model predictions",
-            stacklevel=2,
-        )
         self.slice_mask_adaptor = SliceMaskAdaptor(config)
         self.volume_mask_tracker = VolumeMaskTracker(config)
 

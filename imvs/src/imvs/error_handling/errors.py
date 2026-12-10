@@ -6,6 +6,14 @@ class IMVSInputError(ValueError):
     pass
 
 
+class IMVSConfigError(ValueError):
+    pass
+
+
+class IMVSWeightsNotFoundError(RuntimeError):
+    pass
+
+
 class SliceMaskAdaptorInputError(IMVSInputError):
     pass
 

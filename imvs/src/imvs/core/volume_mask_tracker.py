@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 
 from imvs.error_handling.errors import VolumeMaskTrackerInputError
@@ -35,6 +37,11 @@ class VolumeMaskTracker:
 
     def propagate(self, slice_nd_arr, first_slice_mask):
         self.validate_inputs(slice_nd_arr, first_slice_mask)
+
+        warnings.warn(
+            "propagate is a placeholder in imvs 0.1.0: it repeats the first slice's mask on every slice",
+            stacklevel=3,
+        )
 
         num_slices = slice_nd_arr.shape[0]
         mask_nd_arr = np.repeat(first_slice_mask[np.newaxis], num_slices, axis=0)

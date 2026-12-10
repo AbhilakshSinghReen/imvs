@@ -1,2 +1,3 @@
 class IMVSConfig:
-    pass
+    def __init__(self, device=None):
+        self.device = device

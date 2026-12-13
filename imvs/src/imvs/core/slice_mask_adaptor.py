@@ -8,12 +8,12 @@ from torch.nn.functional import interpolate
 from torch.optim import Adam as AdamOptimizer
 from torchvision import transforms
 
+from imvs.core.device import get_device
 from imvs.core.unet_plus_plus import load_unet_plus_plus
-from imvs.core.weights import get_sma_weights_path
-from imvs.error_handling.errors import IMVSConfigError, SliceMaskAdaptorInputError
+from imvs.core.weights import get_slice_mask_adaptor_weights_path
+from imvs.error_handling.errors import SliceMaskAdaptorInputError
 
 
-SUPPORTED_DEVICES = ("cpu", "cuda")
 UNET_PLUS_PLUS_PARAMS = {
     "encoder_name": "resnet34",
     "encoder_depth": 4,
@@ -38,12 +38,12 @@ class SliceMaskAdaptor:
     def __init__(self, config):
         self.config = config
         self.adaptation_params = ADAPTATION_PARAMS
-        self.device = self.get_device(config.device)
+        self.device = get_device(config.device)
 
         # the model is deliberately left in train mode, do not call model.eval():
         # batchnorm must normalize with each slice's own statistics; the stored running averages give much worse
         # masks (liver slice 40 dice 0.61 -> 0.33), and interactive_segment adapts in train mode too
-        self.model = load_unet_plus_plus(get_sma_weights_path(), UNET_PLUS_PLUS_PARAMS, self.device)
+        self.model = load_unet_plus_plus(get_slice_mask_adaptor_weights_path(), UNET_PLUS_PLUS_PARAMS, self.device)
 
         self.loss_criterion = BCELoss()
         self.image_preprocessing_transform = transforms.Compose([
@@ -51,17 +51,7 @@ class SliceMaskAdaptor:
             transforms.ToTensor(),
             transforms.Resize(size=MODEL_INPUT_DIMENSIONS),
         ])
-
-    def get_device(self, device_name):
-        if device_name is None:
-            device_name = "cuda" if torch.cuda.is_available() else "cpu"
-        if device_name not in SUPPORTED_DEVICES:
-            raise IMVSConfigError(f"device must be one of {SUPPORTED_DEVICES} or None, got {device_name!r}")
-        if device_name == "cuda" and not torch.cuda.is_available():
-            raise IMVSConfigError("device is 'cuda', but torch cannot see a CUDA device")
-        device = torch.device(device_name)
-        return device
-
+    
     def validate_slice(self, slice):
         # slice: (rows, cols), single channel, windowed to uint8
         if slice.ndim != 2:

@@ -48,3 +48,15 @@ class IMVS:
         )
         mask_nd_arr = self.volume_mask_tracker.propagate(windowed_slice_nd_arr, first_slice_mask)
         return mask_nd_arr
+
+    def interactive_segment_with_propagate_custom_target(self, slice_nd_arr, target_mask):
+        # like interactive_segment_and_propagate, but the caller supplies the target mask for slice_nd_arr[0]
+        windowed_slice_nd_arr = self.window(slice_nd_arr)
+
+        self.volume_mask_tracker.validate_slice_nd_arr(windowed_slice_nd_arr)
+
+        first_slice_mask = self.slice_mask_adaptor.interactive_segment_with_custom_target(
+            windowed_slice_nd_arr[0], target_mask
+        )
+        mask_nd_arr = self.volume_mask_tracker.propagate(windowed_slice_nd_arr, first_slice_mask)
+        return mask_nd_arr

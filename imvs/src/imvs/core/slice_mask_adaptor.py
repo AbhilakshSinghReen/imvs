@@ -80,6 +80,19 @@ class SliceMaskAdaptor:
         if region_growing_delta < 0:
             raise SliceMaskAdaptorInputError(f"region_growing_delta must be >= 0, got {region_growing_delta}")
 
+    def validate_target_mask(self, slice, target_mask):
+        # target_mask: (rows, cols) uint8 0/1, the mask the model is adapted towards for this slice
+        if target_mask.shape != slice.shape:
+            raise SliceMaskAdaptorInputError(
+                f"target_mask must have the slice's shape {slice.shape}, got {target_mask.shape}"
+            )
+        if target_mask.dtype != np.uint8:
+            raise SliceMaskAdaptorInputError(f"target_mask must be uint8, got {target_mask.dtype}")
+        if not np.isin(target_mask, (0, 1)).all():
+            raise SliceMaskAdaptorInputError(
+                f"target_mask must contain only 0 and 1, got values {np.unique(target_mask)[:10]}"
+            )
+
     def preprocess_slice(self, slice):
         transformed_slice = self.image_preprocessing_transform(slice)
         return transformed_slice.unsqueeze(0).to(self.device, torch.float32)
@@ -157,6 +170,19 @@ class SliceMaskAdaptor:
         expanded_scribbles = self.expand_scribbles(slice, scribbles, region_growing_delta)
         target_mask = self.build_target_mask(slice, expanded_scribbles)
 
+        mask = self.adapt_to_target_mask(slice, target_mask)
+        return mask
+
+    def interactive_segment_with_custom_target(self, slice, target_mask):
+        # like interactive_segment, but the caller supplies the target mask instead of scribbles
+        self.validate_slice(slice)
+        self.validate_target_mask(slice, target_mask)
+
+        mask = self.adapt_to_target_mask(slice, target_mask)
+        return mask
+
+    def adapt_to_target_mask(self, slice, target_mask):
+        # fine-tunes a copy of the model towards target_mask, keeps the lowest-loss weights, returns their mask
         preprocessed_slice = self.preprocess_slice(slice)
         preprocessed_target_mask = self.preprocess_mask(target_mask)
 

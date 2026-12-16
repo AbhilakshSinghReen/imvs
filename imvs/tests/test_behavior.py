@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from imvs import IMVS, IMVSConfig, IMVSConfigError, IMVSWindowNotSetError, VolumeMaskTrackerInputError
+from imvs import IMVS, IMVSConfig, IMVSConfigError, IMVSWindowNotSetError, SliceMaskAdaptorInputError, VolumeMaskTrackerInputError
 from imvs.core.slice_mask_adaptor import SliceMaskAdaptor
 
 
@@ -190,3 +190,106 @@ def test_max_propagation_slices_can_be_configured():
 def test_invalid_max_propagation_slices_raises(max_propagation_slices):
     with pytest.raises(IMVSConfigError):
         IMVS(IMVSConfig(max_propagation_slices=max_propagation_slices))
+
+
+def test_custom_target_matches_interactive_segment_given_the_same_target():
+    # interactive_segment is target building + adaptation; feeding its target to the custom-target method must give
+    # the same mask and the same adapted weights
+    slice, scribbles = make_disk_slice_and_scribbles()
+    torch.manual_seed(0)
+    scribble_adaptor = SliceMaskAdaptor(IMVSConfig())
+    scribble_adaptor.adaptation_params = {**scribble_adaptor.adaptation_params, "max_iterations": MAX_ITERATIONS}
+    target_mask = scribble_adaptor.build_target_mask(
+        slice, scribble_adaptor.expand_scribbles(slice, scribbles, REGION_GROWING_DELTA)
+    )
+    torch.manual_seed(0)
+    custom_adaptor = SliceMaskAdaptor(IMVSConfig())
+    custom_adaptor.adaptation_params = {**custom_adaptor.adaptation_params, "max_iterations": MAX_ITERATIONS}
+
+    scribble_mask = scribble_adaptor.interactive_segment(slice, scribbles, REGION_GROWING_DELTA)
+    custom_mask = custom_adaptor.interactive_segment_with_custom_target(slice, target_mask)
+
+    assert np.array_equal(custom_mask, scribble_mask)
+    assert np.array_equal(custom_adaptor.segment(slice), scribble_adaptor.segment(slice))
+
+
+def test_custom_target_adapts_towards_the_target():
+    # the model, adapted on a disk target, should predict roughly that disk
+    slice, _ = make_disk_slice_and_scribbles()
+    rows, cols = np.ogrid[:SLICE_SHAPE[0], :SLICE_SHAPE[1]]
+    target_mask = ((rows - 128) ** 2 + (cols - 128) ** 2 <= 60 ** 2).astype(np.uint8)
+    torch.manual_seed(0)
+    slice_mask_adaptor = SliceMaskAdaptor(IMVSConfig())
+
+    mask = slice_mask_adaptor.interactive_segment_with_custom_target(slice, target_mask)
+
+    assert dice(mask, target_mask) > 0.9
+    assert np.array_equal(slice_mask_adaptor.segment(slice), mask)
+
+
+@pytest.mark.parametrize(
+    "target_mask",
+    [
+        np.ones((128, 128), dtype=np.uint8),
+        np.full(SLICE_SHAPE, 255, dtype=np.uint8),
+        np.ones(SLICE_SHAPE, dtype=bool),
+        np.ones(SLICE_SHAPE, dtype=np.float32),
+    ],
+    ids=["wrong_shape", "0_255", "bool", "float32"],
+)
+def test_custom_target_rejects_a_target_mask_that_is_not_uint8_0_1_of_the_slice_shape(imvs, target_mask):
+    slice_nd_arr, _ = make_moving_disk_volume(2)
+
+    with pytest.raises(SliceMaskAdaptorInputError):
+        imvs.interactive_segment_with_propagate_custom_target(slice_nd_arr, target_mask)
+
+
+def test_interactive_segment_with_propagate_custom_target_propagates_the_adapted_mask(imvs):
+    slice_nd_arr, ground_truth_mask_nd_arr = make_moving_disk_volume(4)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mask_nd_arr = imvs.interactive_segment_with_propagate_custom_target(slice_nd_arr, ground_truth_mask_nd_arr[0])
+
+    assert mask_nd_arr.shape == (4, *SLICE_SHAPE)
+    assert np.array_equal(imvs.segment(slice_nd_arr[0]), mask_nd_arr[0])
+    assert dice(mask_nd_arr[0], ground_truth_mask_nd_arr[0]) > 0.9
+    for slice_index in range(1, 4):
+        assert dice(mask_nd_arr[slice_index], ground_truth_mask_nd_arr[slice_index]) > 0.85
+
+
+def test_interactive_segment_with_propagate_custom_target_rejects_a_long_stack_before_adapting(imvs):
+    max_propagation_slices = imvs.volume_mask_tracker.max_propagation_slices
+    slice_nd_arr, ground_truth_mask_nd_arr = make_moving_disk_volume(max_propagation_slices + 1)
+    mask_before = imvs.segment(slice_nd_arr[0])
+
+    with pytest.raises(VolumeMaskTrackerInputError, match="max_propagation_slices"):
+        imvs.interactive_segment_with_propagate_custom_target(slice_nd_arr, ground_truth_mask_nd_arr[0])
+
+    assert np.array_equal(imvs.segment(slice_nd_arr[0]), mask_before)
+
+
+def test_custom_target_rejects_a_transposed_target_on_a_non_square_slice(imvs):
+    # orientation is the caller's job; a transposed target is only detectable when the slice is not square
+    rows, cols = np.ogrid[:128, :160]
+    disk = ((rows - 50) ** 2 + (cols - 110) ** 2 <= 30 ** 2).astype(np.uint8)
+    slice_nd_arr = np.stack([np.where(disk > 0, 200, 60).astype(np.uint8)] * 2)
+
+    with pytest.raises(SliceMaskAdaptorInputError, match="shape"):
+        imvs.interactive_segment_with_propagate_custom_target(slice_nd_arr, disk.T.copy())
+
+
+def test_custom_target_accepts_flipped_and_read_only_targets():
+    # a flipped (negative-stride) or read-only target must not crash; the model follows the target as given
+    slice, _ = make_disk_slice_and_scribbles()
+    rows, cols = np.ogrid[:SLICE_SHAPE[0], :SLICE_SHAPE[1]]
+    target_mask = ((rows - 80) ** 2 + (cols - 80) ** 2 <= 30 ** 2).astype(np.uint8)
+    read_only_target_mask = target_mask.copy()
+    read_only_target_mask.setflags(write=False)
+    torch.manual_seed(0)
+    slice_mask_adaptor = SliceMaskAdaptor(IMVSConfig())
+    slice_mask_adaptor.adaptation_params = {**slice_mask_adaptor.adaptation_params, "max_iterations": MAX_ITERATIONS}
+
+    for given_target_mask in (np.fliplr(target_mask), read_only_target_mask):
+        mask = slice_mask_adaptor.interactive_segment_with_custom_target(slice, given_target_mask)
+        assert mask.shape == SLICE_SHAPE

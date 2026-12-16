@@ -2,7 +2,7 @@
 
 **IMVS: Interactive Medical Volume Segmentation with Test-Time Adaptation**
 
-> **Alpha (0.2.0).** `segment`, `interactive_segment` and `propagate` all run real models: a slice mask adaptor that
+> **Alpha (0.3.0).** `segment`, `interactive_segment` and `propagate` all run real models: a slice mask adaptor that
 > learns from your scribbles, and a volume mask tracker that carries the mask through the following slices.
 >
 > **Research use only. Not a medical device.**
@@ -52,6 +52,9 @@ mask_nd_arr = imvs.propagate(volume[40:60], mask)
 
 # or, instead of the two calls above: interactive_segment on the first slice, then propagate
 mask_nd_arr = imvs.interactive_segment_and_propagate(volume[40:60], scribbles, region_growing_delta=20.0)
+
+# or, if you already have the corrected mask for the first slice: adapt to it directly, then propagate
+mask_nd_arr = imvs.interactive_segment_with_propagate_custom_target(volume[40:60], corrected_mask)
 ```
 
 All masks are `uint8` arrays with values 0 and 1, the same rows and cols as the input.
@@ -66,6 +69,7 @@ All arrays are NumPy arrays.
 | `slice_nd_arr` | `(num_slices, rows, cols)` | raw intensities, windowed like `slice`; 1 to `max_propagation_slices` (25) slices; slice 0 is the one the mask belongs to |
 | `scribbles` | `(2, rows, cols)`, `uint8` | channel 0 foreground, channel 1 background; any nonzero value counts as marked |
 | `first_slice_mask` | `(rows, cols)`, `uint8`, 0/1 | the mask for `slice_nd_arr[0]` |
+| `target_mask` | `(rows, cols)`, `uint8`, 0/1 | the mask to adapt the model towards for `slice_nd_arr[0]`; must be in the same orientation as the slice (IMVS can only check its shape) |
 | `region_growing_delta` | a Python `int` or `float` ≥ 0 | scribble expansion tolerance, in windowed 0-255 units |
 
 ### Configuration
@@ -114,7 +118,7 @@ are reused.
 Other download problems, such as a cache folder that can't be written, raise the underlying `huggingface_hub` or OS
 error.
 
-### What 0.2.0 returns
+### What 0.3.0 returns
 
 - `segment`: the model's prediction for the slice.
 - `interactive_segment`: expands the scribbles, fine-tunes the model on the corrected mask (test-time adaptation)
@@ -132,6 +136,10 @@ error.
   - **Backwards:** pass the stack reversed, and reverse the result:
     `imvs.propagate(volume[20:41][::-1], mask_40)[::-1]`.
 - `interactive_segment_and_propagate`: `interactive_segment` on the first slice, then `propagate` from that mask.
+- `interactive_segment_with_propagate_custom_target`: like `interactive_segment_and_propagate`, but you pass the
+  target mask for the first slice instead of scribbles. The model is adapted towards it in the same way, then the
+  result is propagated. A flipped or transposed target is not detected unless its shape differs from the slice's, so
+  take the target and the slices from the same voxel grid.
 
 Each `IMVS` instance keeps its own adapted model. Use a new instance per volume.
 

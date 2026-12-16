@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imvs"
-version = "0.2.0"
+version = "0.3.0"
 description = "Interactive Medical Volume Segmentation with test-time adaptation. Alpha: segment, interactive_segment and propagate; weights from Hugging Face (CC BY-NC-SA 4.0)."
 readme = "README.md"
 license = "Apache-2.0"
